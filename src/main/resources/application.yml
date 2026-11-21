@@ -4,34 +4,21 @@ server:
   servlet:
     encoding:
       charset: UTF-8
-      force: true
+      force-request: true
+      force-response: false
 spring:
   mvc:
     async:
       request-timeout: 65s
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
-      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
-      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
-      - org.redisson.spring.starter.RedissonAutoConfigurationV2
-      - org.springframework.ai.vectorstore.pgvector.autoconfigure.PgVectorStoreAutoConfiguration
-  ai:
-    model:
-      chat: none
-      embedding: none
-      image: none
-      moderation: none
-      audio:
-        speech: none
-        transcription: none
-    mcp:
-      client:
-        enabled: false
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
 deepwork:
   database-url: "${DEEPWORK_DB_URL:jdbc:h2:file:./data/research}"
   backend: "${DEEPWORK_BACKEND:demo}"
   access-token: "${DEEPWORK_ACCESS_TOKEN:}"
+  public-url: "${DEEPWORK_PUBLIC_URL:}"
   workers: "${DEEPWORK_WORKERS:2}"
   lease: 90s
   model:
@@ -39,4 +26,5 @@ deepwork:
     name: "${DEEPWORK_MODEL:gpt-4o-mini}"
     api-key: "${DEEPWORK_MODEL_API_KEY:}"
   search:
+    base-url: "${DEEPWORK_SEARCH_BASE_URL:https://api.tavily.com}"
     api-key: "${TAVILY_API_KEY:}"

@@ -26,3 +26,36 @@ CREATE TABLE IF NOT EXISTS research_events (
 );
 
 CREATE INDEX IF NOT EXISTS research_event_cursor_idx ON research_events(run_id, id);
+
+CREATE TABLE IF NOT EXISTS documents (
+    id VARCHAR(36) PRIMARY KEY,
+    filename VARCHAR(240) NOT NULL,
+    media_type VARCHAR(128) NOT NULL,
+    digest CHAR(64) NOT NULL,
+    original BLOB NOT NULL,
+    byte_size INT NOT NULL,
+    chunk_count INT NOT NULL,
+    created_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS document_chunks (
+    document_id VARCHAR(36) NOT NULL REFERENCES documents(id),
+    ordinal INT NOT NULL,
+    locator VARCHAR(100) NOT NULL,
+    body VARCHAR(1800) NOT NULL,
+    PRIMARY KEY(document_id, ordinal)
+);
+
+ALTER TABLE research_runs ADD COLUMN IF NOT EXISTS mode VARCHAR(20) DEFAULT 'RESEARCH' NOT NULL;
+ALTER TABLE research_runs ADD COLUMN IF NOT EXISTS document_id VARCHAR(36) REFERENCES documents(id);
+ALTER TABLE research_runs ADD COLUMN IF NOT EXISTS parent_id VARCHAR(36) REFERENCES research_runs(id);
+ALTER TABLE research_runs ADD COLUMN IF NOT EXISTS archived_at BIGINT;
+CREATE INDEX IF NOT EXISTS run_history_idx ON research_runs(created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS run_artifacts (
+    run_id VARCHAR(36) PRIMARY KEY REFERENCES research_runs(id),
+    media_type VARCHAR(128) NOT NULL,
+    digest CHAR(64) NOT NULL,
+    byte_size INT NOT NULL,
+    content BLOB NOT NULL
+);

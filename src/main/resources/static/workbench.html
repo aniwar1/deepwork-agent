@@ -8,40 +8,90 @@
   <script type="module" src="/js/workbench.js"></script>
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="/workbench.html"><span aria-hidden="true"></span>Deepwork</a>
-    <span>本地演示 · 固定资料</span>
-  </header>
-  <main>
-    <section class="intro">
-      <h1>研究工作台</h1>
-      <p>提交任务、跟踪执行进度，并沿引用回查每条结论。</p>
-      <form id="launch">
-        <label for="question">研究问题</label>
-        <div class="launch-row">
-          <input id="question" name="question" maxlength="2000" required value="如何让长时 AI 任务在断线与重试后可靠接续？">
-          <button id="submit" type="submit">启动演示 <span aria-hidden="true">↗</span></button>
-        </div>
-      </form>
-      <p class="error" id="error" role="alert" hidden></p>
+  <aside class="sidebar">
+    <a class="brand" href="/"><span aria-hidden="true"></span>Deepwork</a>
+    <section class="history">
+      <header><h2>任务记录</h2><button id="reset" type="button" aria-label="新建任务">＋</button></header>
+      <p id="empty-history">生成报告后可从这里回看。</p>
+      <ul id="history"></ul>
+      <button id="more-history" type="button" hidden>加载更多</button>
     </section>
+    <form id="access" hidden>
+      <label for="token">工作区访问令牌</label>
+      <div class="access-row">
+        <input id="token" type="password" autocomplete="off" required>
+        <button type="submit">连接</button>
+      </div>
+    </form>
+  </aside>
 
-    <section id="workspace" class="workspace" aria-label="研究任务" hidden>
-      <aside class="timeline">
+  <main>
+    <header class="workspace-header">
+      <div>
+        <h1>研究工作台</h1>
+        <p>从问题和资料出发，把结论与引用交付为报告或演示文稿。</p>
+      </div>
+      <span id="backend" class="badge" role="status"></span>
+    </header>
+
+    <form id="launch" class="surface launch">
+      <fieldset id="modes">
+        <legend>任务类型</legend>
+        <label><input type="radio" name="mode" value="RESEARCH" checked><span>深度研究</span></label>
+        <label><input type="radio" name="mode" value="WEB_QA"><span>联网问答</span></label>
+        <label><input type="radio" name="mode" value="FILE_QA"><span>文件问答</span></label>
+        <label><input type="radio" name="mode" value="PRESENTATION"><span>生成 PPT</span></label>
+        <label><input type="radio" name="mode" value="BRIEFING"><span>研究简报</span></label>
+      </fieldset>
+      <div id="documents" class="documents" hidden>
+        <div class="document-select">
+          <label for="document">参考文档</label>
+          <select id="document"><option value="">选择工作区文档</option></select>
+        </div>
+        <div class="document-actions">
+          <label class="button outlined" for="file">上传资料</label>
+          <input id="file" type="file" accept=".pdf,.docx,.md,.txt,.json,.csv,.xml">
+          <button id="sample" class="outlined" type="button">载入示例</button>
+        </div>
+      </div>
+      <div id="revision" class="revision" hidden>
+        <span id="revision-label"></span>
+        <button id="discard-revision" type="button" class="outlined">退出修订</button>
+      </div>
+      <label for="question">研究问题</label>
+      <textarea id="question" name="question" rows="2" maxlength="2000" required>如何让长时 AI 任务在断线与重试后可靠接续？</textarea>
+      <div class="launch-footer">
+        <p id="mode-hint"></p>
+        <button id="submit" type="submit">启动任务 <span aria-hidden="true">↗</span></button>
+      </div>
+      <p id="error" class="error" role="alert" hidden></p>
+    </form>
+
+    <section id="workspace" class="workspace" aria-label="当前任务" hidden>
+      <aside class="surface panel timeline">
         <header class="panel-header">
-          <h2>执行记录</h2>
-          <button id="cancel" class="secondary" type="button">取消任务</button>
+          <h2>执行时间线</h2>
+          <button id="cancel" class="outlined" type="button">取消</button>
         </header>
         <p class="run-id" id="run-id"></p>
         <ol id="events" aria-label="任务事件"></ol>
       </aside>
-      <section class="report">
+
+      <section class="surface panel report">
         <header class="panel-header">
-          <h2>研究结果</h2>
-          <span class="status" id="status" role="status"></span>
+          <h2>研究产物</h2>
+          <span class="badge" id="status" role="status"></span>
         </header>
+        <p id="run-question" class="run-question"></p>
         <p id="waiting"></p>
         <div id="report" hidden>
+          <div id="artifact" class="artifact" hidden>
+            <div><strong>PowerPoint 演示文稿</strong><p>含关键发现、待核实项与出处</p></div>
+            <div class="artifact-actions">
+              <button id="revise" class="outlined" type="button">新建修订</button>
+              <button id="download" type="button">下载 PPTX</button>
+            </div>
+          </div>
           <ul id="findings" class="findings"></ul>
           <section id="questions">
             <h3>待核实</h3>

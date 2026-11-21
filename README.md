@@ -1,106 +1,144 @@
 # Deepwork Agent
 
-**可恢复、可审计的 AI 研究任务编排器。** 提交一个问题，从规划、分步检索到报告交付。浏览器断线后按事件游标补读，进程重启后从持久化检查点接续，报告结论可以逐条回查引用来源。
+**一个能恢复执行、能追溯证据的 AI 工作流平台。** 从公开资料和本地文档检索、问答、生成研究报告，再交付可编辑的 PowerPoint。所有任务共用持久化状态机、幂等提交和可回放的执行时间线。
 
-[三分钟体验](#三分钟体验) · [核心能力](#核心能力) · [执行架构](#执行架构) · [验证方式](#验证方式)
-
-## 核心能力
-
-| 面试主题 | 可直接验证的行为 | 源码入口 |
-| --- | --- | --- |
-| **长任务断点恢复** | 规划、每次检索和报告分别提交检查点。租约过期后只重领中断的一步，带旧令牌的 worker 无法回写。 | [ResearchStore.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/ResearchStore.java) |
-| **幂等提交和有序回放** | 同一幂等键和规范化输入返回原任务。并发提交只创建一条任务记录，参数变化返回 `409`。SSE 通过 `Last-Event-ID` 补读已提交事件。 | [ResearchController.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/ResearchController.java) |
-| **可控的工具执行** | worker 并发可配，计划最多四条查询，每次检索最多四条候选来源。单任务最多八次检索尝试，重试有退避。取消后禁止在途结果覆盖终态。 | [ResearchWorker.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/ResearchWorker.java) |
-| **结构化报告和证据链** | 来源按 URL 去重并分配稳定编号，每条结论的引用必须指向已持久化的来源。无可用来源时输出待核实项。 | [ResearchRun.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/ResearchRun.java) |
-| **离线演示与真实检索** | 两种模式共用状态机、数据库和 HTTP 合同。演示使用固定资料，真实模式接 OpenAI 兼容模型与 Tavily。 | [ResearchBackend.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/ResearchBackend.java)、[LiveResearchBackend.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/LiveResearchBackend.java) |
+[三分钟体验](#三分钟体验) · [核心能力](#核心能力) · [架构与工程取舍](#架构与工程取舍) · [接口与接入](#接口与接入) · [验证](#验证)
 
 ## 三分钟体验
 
-准备 JDK 21 和 Maven 3.9。演示运行依赖 Java 和本地 H2 文件，首次构建需要下载 Maven 依赖。
+需要 **JDK 21** 与 **Maven 3.9**。首次构建下载 Maven 依赖，演示运行使用本地 H2 文件和内置资料。
 
 ```bash
-mvn -B clean package
-java -jar target/deepwork-agent-1.0.0-SNAPSHOT.jar
+mvn -B -ntp clean package
+java -jar target/deepwork-agent-2.0.0.jar
 ```
 
-打开 [研究工作台](http://127.0.0.1:8080/workbench.html)，点击「启动演示」。左侧看规划和检索的执行记录，右侧点 `[S1]` 或 `[S2]` 回查摘录及原文。刷新页面会沿 URL 中的任务 ID 重新加载已有任务。演示固定研究「如何让长时 AI 任务在断线与重试后可靠接续」，换输入可用于观察幂等冲突。
+1. 打开 [研究工作台](http://127.0.0.1:8080)，选「研究简报」，点击「载入示例」。
+2. 启动任务。看执行时间线依次经过文档检索、公开检索、报告综合和 PPTX 生成。
+3. 在报告中点击 `[S1]` 回查原始片段，下载 PPTX。刷新页面后，同一个任务、事件和产物仍可读回。
 
-![Deepwork 研究工作台。左侧显示已提交的事件，右侧展示报告和可点击引用。](docs/images/workbench.jpg)
+![Deepwork 研究简报工作台，展示执行时间线、文档与公开资料引用及 PPTX 下载](docs/images/workbench.jpg)
 
-用同一个请求重复执行以下命令，响应体中的 `id` 保持一致，首次返回 `202`，后续返回 `200`。保留幂等键并改变问题可观察 `409 IDEMPOTENCY_CONFLICT`。
+## 核心能力
 
-```bash
-BASE=http://127.0.0.1:8080/api/v1/research/runs
+| 能力 | 能现场验证什么 | 源码入口 |
+| --- | --- | --- |
+| **深度研究和联网问答** | 研究最多规划 4 条互补查询，问答走单查询。报告按条关联来源，证据不足写入待核实项。 | [WorkflowExecutor](src/main/java/io/github/aniwar1/deepwork/runtime/WorkflowExecutor.java) |
+| **文档问答** | 上传 PDF、DOCX、Markdown、TXT、CSV、JSON 或 XML。读取选中文档的片段，使用中英文 BM25 检索，回查页码、正文块或小节；原文件也可下载。 | [DocumentLibrary](src/main/java/io/github/aniwar1/deepwork/runtime/DocumentLibrary.java)、[PassageRanker](src/main/java/io/github/aniwar1/deepwork/runtime/PassageRanker.java) |
+| **任务恢复与审计** | 阶段状态和事件原子提交；重连按游标补读，租约过期由 worker 重领，旧 worker 写回被拒。取消进入终态，历史任务可归档。 | [ResearchStore](src/main/java/io/github/aniwar1/deepwork/runtime/ResearchStore.java)、[ResearchController](src/main/java/io/github/aniwar1/deepwork/runtime/ResearchController.java) |
+| **可编辑 PPTX 与版本链** | 下载含结论、引用和待核实项的幻灯片。修订新建任务并沿用原证据，旧文件及其 SHA-256 可继续核对。 | [SlideDeckRenderer](src/main/java/io/github/aniwar1/deepwork/runtime/SlideDeckRenderer.java) |
+| **Agent 协作与外部代理接入** | 规划、文档检索、公开检索、综合和渲染沿同一任务交接，每步在事件中记录角色；外部 Agent 可通过 A2A 提交任务、查询产物、取消。 | [A2aController](src/main/java/io/github/aniwar1/deepwork/runtime/A2aController.java) |
+| **离线演示与真实模型** | 两种模式共用工作流、数据库和 API。离线从内置公开材料与上传文档摘录，真实模式用 OpenAI 兼容模型组织报告，Tavily 提供公开搜索。 | [ResearchBackend](src/main/java/io/github/aniwar1/deepwork/runtime/ResearchBackend.java)、[LiveResearchBackend](src/main/java/io/github/aniwar1/deepwork/runtime/LiveResearchBackend.java) |
 
-curl -i -X POST "$BASE" \
-  -H 'Idempotency-Key: interview-demo-1' \
-  -H 'Content-Type: application/json' \
-  -d '{"question":"如何让长时 AI 任务在断线与重试后可靠接续？"}'
-```
-
-将响应里的 `id` 用作 `RUN_ID`。复制任一事件的数字 `id` 用作 `EVENT_ID`，即可检验续读顺序。
-
-```bash
-curl -N "$BASE/$RUN_ID/events"
-curl -N -H "Last-Event-ID: $EVENT_ID" "$BASE/$RUN_ID/events"
-curl "$BASE/$RUN_ID"
-```
-
-## 执行架构
+## 架构与工程取舍
 
 ```text
- POST /runs ──事务──> run.queued + 任务快照
-                            │
-                       worker 认领租约
-                            │
-         PLAN ──> COLLECT[0..n] ──> SYNTHESIZE ──> SUCCEEDED
-                      │                  │
-                      └───── 检查点 ─────┘
-                            │
-                  快照与对应事件原子提交
-                            │
- GET /runs/{id} <── H2 ──> GET /runs/{id}/events（增量 SSE）
+Workbench / REST / A2A
+          │
+          ├── 上传文档 ──> 原件 + 带定位的文本片段
+          │
+          └── 提交任务 ──> H2 任务快照 + 事件日志
+                                  │
+                     worker 认领 leaseToken
+                                  │
+            PLAN ──> [DOCUMENT_SEARCH] ──> [COLLECT × N]
+                                  │
+                     SYNTHESIZE ──> [RENDER]
+                                  │
+              检查点 + 事件 + PPTX 原子提交
+                                  │
+              任务快照 / SSE 回放 / 产物下载
 ```
 
-### 提交、执行和订阅各自恢复
+### 执行语义
 
-1. **提交。** 数据库唯一键处理并发去重。幂等语义绑定后端模式与去除首尾空白的问题，便于客户端在响应超时后重试。
-2. **执行。** worker 通过行锁认领可执行任务，获得带时限的写入令牌。外部调用在事务外进行，写回时检查任务状态、令牌和到期时间。检查点、任务状态和事件在同一事务提交。
-3. **订阅。** SSE 只读事件表，事件 ID 单调递增但允许间隔。订阅结束也可以查询任务快照。取消转入终态后，在途请求可以结束，但结果不能提交到任务。
-
-### 失败语义与边界
-
-| 场景 | 系统行为 |
+| 工程问题 | 实现与边界 |
 | --- | --- |
-| worker 在写检查点之前退出 | 租约到期后重领该步。若上游请求已发出但结果尚未提交，外部查询可能重复一次或多次，受每步尝试次数和单任务预算约束。 |
-| 响应超时、限流或上游 5xx | 短退避后重试，最多三次尝试。错误码写入任务快照和事件，响应不携带上游异常正文。 |
-| 模型生成越界引用 | 阶段拒绝提交，按重试上限处理。校验保证引用编号存在，结论是否由来源充分支持仍需人工复核。 |
-| 断流、重复连接、服务重启 | 客户端用最后已收到的事件 ID 补读。默认 H2 文件保存在 `./data/research.mv.db`，重启需从同一目录打开。 |
+| **响应丢失后重试提交** | 唯一键绑定问题、模式、文档、父任务和后端，同内容返回原任务。键未变且内容变化时返回 `409`。A2A 的 `messageId` 单独映射到幂等键。 |
+| **上游调用与数据库事务** | 先持锁认领任务和计入预算，再在事务外调用上游。提交检查状态、租约令牌与时效。进程若在调用后、提交前退出，未完成的外部调用可能重做，已提交的步骤可以直接复用。 |
+| **成本和失败管理** | 默认 2 个 worker，单任务最多 8 次公开查询尝试，每个步骤最多 3 次执行。网络、限流和上游 5xx 按退避重试，确定性上游拒绝直接失败。 |
+| **证据和数据归属** | 文档检索限定所选文件，文件被任务引用时拒绝删除。报告中的引用 ID 必须存在于任务快照；引用存在性与结论是否得到充分支持仍需分别核查。 |
+| **产物交付的一致性** | PPTX 内容、哈希、终态及产物事件同事务提交。修订沿父任务接续并产生新产物。归档只影响任务历史列表，链接、原产物与幂等记录保留。 |
 
-### 真实模型与外围能力
+### 运行范围
 
-设置 `DEEPWORK_BACKEND=live`、`DEEPWORK_ACCESS_TOKEN`、`DEEPWORK_MODEL_API_KEY`、`TAVILY_API_KEY`，再运行同一个 JAR。可用 `DEEPWORK_MODEL_BASE_URL` 指定包含 `/v1` 的模型端点，`DEEPWORK_MODEL` 指定支持 JSON 对象输出的模型。API 请求携带 `Authorization: Bearer <DEEPWORK_ACCESS_TOKEN>`。离线工作台面向默认演示模式，真实模式用 HTTP API 或带鉴权的 API 客户端查看。
+- Java 21、Spring Boot、H2、Reactor、PDFBox 和 Apache POI。默认用于单进程、单工作区，H2 文件保存在 `./data/research.mv.db`。文档检索按单文件做 BM25；PDF 提取文本层。
+- `BRIEFING` 编排本进程内的角色步骤。外部 A2A 入口支持新任务异步提交、查询和取消，Workbench 用应用自己的 SSE 接口订阅。[A2A v0.3 JSON-RPC 规范](https://a2a-protocol.org/v0.3.0/specification/)
+- `DEEPWORK_BACKEND=live` 时，模型收到研究问题和选中的证据片段，Tavily 收到公开查询。真实服务使用工作区 Bearer 令牌；本机演示默认监听 `127.0.0.1`。
+- v2 更换了原有 MySQL、Redis、MinIO 和 PgVector 运行栈，API 从工作台及 `/api/v1` 进入。前一版研究原型的 H2 任务和事件可直接读取，旧 MySQL 会话库需自行导出使用。
 
-| 能力 | 代码中的实现 |
+## 接口与接入
+
+### REST 和 SSE
+
+| 操作 | HTTP |
 | --- | --- |
-| 联网问答 | [WebSearchReactAgent](src/main/java/cn/hollis/llm/mentor/agent/agent/websearch/WebSearchReactAgent.java) 调用 MCP 搜索工具，并流式输出回答和引用。 |
-| 文件问答 | [FileReactAgent](src/main/java/cn/hollis/llm/mentor/agent/agent/file/FileReactAgent.java) 结合文档分块、查询重写、扩展与 PgVector 元数据过滤。 |
-| PPT 生成 | [PPTBuilderAgent](src/main/java/cn/hollis/llm/mentor/agent/agent/pptx/PPTBuilderAgent.java) 通过状态策略组织需求、大纲与渲染。[渲染入口](src/main/resources/python/render_ppt.py) 生成演示文稿。 |
-| Agent 协作 | [OrchestratorAgent](src/main/java/cn/hollis/llm/mentor/agent/agent/a2a/OrchestratorAgent.java) 与 [A2A HTTP 入口](src/main/java/cn/hollis/llm/mentor/agent/agent/a2a/A2aController.java) 负责文件解析交接。 |
-
-设置 `SPRING_PROFILES_ACTIVE=full` 可加载这些原有链路，对应入口在 [AgentController](src/main/java/cn/hollis/llm/mentor/agent/controller/AgentController.java)。依赖 MySQL、Redis、MinIO、PgVector 与模型供应商，连接变量见 [application-full.yml](src/main/resources/application-full.yml)，MySQL 初始化见 [ai_db.sql](src/main/resources/sql/ai_db.sql)。
-
-当前运行边界为单工作空间、单服务进程和嵌入式数据库。默认监听回环地址，真实模式使用工作空间共享令牌。运行时支持进程内多个 worker，H2 文件模式按单进程部署。
-
-## 验证方式
+| 创建 / 历史 / 快照 | `POST /api/v1/runs`（带 `Idempotency-Key`）、`GET /api/v1/runs?before={id}`、`GET /api/v1/runs/{id}` |
+| 订阅 / 取消 / 归档 | `GET /api/v1/runs/{id}/events`（带 `Last-Event-ID`）、`POST /api/v1/runs/{id}/cancel`、`DELETE /api/v1/runs/{id}` |
+| PPT 产物 / 修订 | `GET /api/v1/runs/{id}/presentation`；新建同模式任务时传 `parentId` |
+| 文件和原始证据 | `POST /api/v1/documents`（multipart `file`）、`GET /api/v1/documents`、`GET /api/v1/documents/{id}/file`、`GET /api/v1/documents/{id}/chunks/{ordinal}`、`DELETE /api/v1/documents/{id}` |
 
 ```bash
-mvn -B clean verify
+BASE=http://127.0.0.1:8080/api/v1
+curl -i "$BASE/runs" \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: demo-research-1' \
+  -d '{"question":"如何让长时 AI 任务在断线与重试后可靠接续？","mode":"RESEARCH"}'
 ```
 
-- [HTTP 集成测试](src/test/java/cn/hollis/llm/mentor/agent/runtime/ResearchHttpTest.java) 启动真实服务，验证鉴权、幂等、SSE 续读和报告引用。
-- [持久化测试](src/test/java/cn/hollis/llm/mentor/agent/runtime/ResearchStoreTest.java) 覆盖并发提交、租约过期、文件库重新打开、旧 worker 写回被拒、取消竞争、退避及检索预算。
-- [模型和检索适配测试](src/test/java/cn/hollis/llm/mentor/agent/runtime/LiveResearchBackendTest.java) 使用模拟 HTTP 上游验证请求契约、结构化输出和上游错误分类。
-- 默认验证使用固定材料。真实模型、外部 Tavily 与 `full` profile 的基础设施需要各自的环境联调。
+首次提交返回 `202`，重放同一请求返回 `200`。从响应体取 `id` 作为 `RUN_ID`，从第一条流的事件中取数字 `id` 作为 `EVENT_ID`。
 
-**面试代码阅读顺序**。先看 `ResearchStore.claim / complete` 的事务和令牌条件，再沿 `ResearchController.events` 看重放，最后用恢复测试检查外部请求已返回、数据库尚未提交的窗口。
+```bash
+curl -N "$BASE/runs/$RUN_ID/events"
+curl -N -H "Last-Event-ID: $EVENT_ID" "$BASE/runs/$RUN_ID/events"
+```
+
+`mode` 可选 `RESEARCH`、`WEB_QA`、`FILE_QA`、`PRESENTATION`、`BRIEFING`。文件问答和研究简报需传 `documentId`；PPT 生成可选择文档，也可走公开检索。
+
+### A2A
+
+通过 `/.well-known/agent-card.json` 发现 Agent。向 `/a2a` 发送以下 JSON，使用返回的任务 `id` 调用 `tasks/get`；仍在运行的任务可调用 `tasks/cancel`。
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "message/send",
+  "params": {
+    "message": {
+      "kind": "message",
+      "role": "user",
+      "messageId": "interview-a2a-1",
+      "parts": [{"kind": "text", "text": "SSE 断线后如何回放事件？"}]
+    },
+    "metadata": {"mode": "WEB_QA"}
+  }
+}
+```
+
+### 真实模型配置
+
+| 环境变量 | 用途 |
+| --- | --- |
+| `DEEPWORK_BACKEND=live` | 启用真实模型与搜索 |
+| `DEEPWORK_ACCESS_TOKEN` | 工作区访问令牌，在工作台输入或在 API 请求带 `Authorization: Bearer …` |
+| `DEEPWORK_MODEL_API_KEY`、`TAVILY_API_KEY` | 模型和公开检索服务的凭据 |
+| `DEEPWORK_MODEL_BASE_URL`、`DEEPWORK_MODEL` | 含 `/v1` 的 OpenAI 兼容基址、支持 JSON 输出的模型名称 |
+| `DEEPWORK_SEARCH_BASE_URL`、`DEEPWORK_PUBLIC_URL` | 可选搜索服务基址和反向代理后的 A2A 公共地址 |
+
+演示模式的报告由已检索片段组成，PPT 修订可体验版本链。理解自然语言修改要求并重写内容使用真实模型模式。
+
+## 验证
+
+```bash
+mvn -B -ntp clean verify
+node --check src/main/resources/static/js/workbench.js
+```
+
+- [任务存储测试](src/test/java/io/github/aniwar1/deepwork/runtime/ResearchStoreTest.java) 验证并发去重、过期租约、文件库重开、预算与取消竞争。
+- [HTTP 回放测试](src/test/java/io/github/aniwar1/deepwork/runtime/ResearchHttpTest.java) 验证 API 鉴权、幂等与 SSE 游标。
+- [工作区端到端测试](src/test/java/io/github/aniwar1/deepwork/runtime/WorkspaceHttpTest.java) 验证文档隔离、证据定位、PowerPoint 可解析、修订完整性和 A2A 调用。
+- [文档解析测试](src/test/java/io/github/aniwar1/deepwork/runtime/DocumentLibraryTest.java) 使用真实生成的 PDF 和 DOCX 验证定位与原件回读。
+- [真实模式契约测试](src/test/java/io/github/aniwar1/deepwork/runtime/LiveWorkflowHttpTest.java) 启动本地 HTTP 上游，经真实适配器跑完规划、搜索和综合。真实供应商接入需使用对应账户和配置。
+
+面试时可以先看 `ResearchStore.claim / complete` 的事务条件，再用「研究简报」验证文档、公开数据和报告如何交给下一个阶段。
