@@ -1,0 +1,94 @@
+server:
+  port: 8888
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+      enabled: true
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.vectorstore.pgvector.autoconfigure.PgVectorStoreAutoConfiguration
+  ai:
+    model:
+      chat: openai
+      embedding: openai
+    openai:
+      api-key: "${OPENAI_API_KEY}"
+      base-url: "${OPENAI_BASE_URL:https://api.openai.com}"
+      chat:
+        options:
+          model: "${OPENAI_CHAT_MODEL:gpt-4o-mini}"
+          temperature: 0.7
+          maxTokens: 5000
+
+      embedding:
+        base-url: "${OPENAI_EMBEDDING_BASE_URL:https://api.openai.com}"
+        api-key: "${OPENAI_EMBEDDING_API_KEY:${OPENAI_API_KEY}}"
+        options:
+          model: "${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}"
+          dimensions: 1024
+
+  datasource:
+    url: "${MYSQL_JDBC_URL:jdbc:mysql://127.0.0.1:3306/ai_db}"
+    username: "${MYSQL_USER}"
+    password: "${MYSQL_PASSWORD}"
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    # 连接池配置
+    hikari:
+      minimum-idle: 5
+      maximum-pool-size: 20
+      idle-timeout: 60000
+      connection-timeout: 30000
+      max-lifetime: 1800000
+
+  # Redis 配置
+  data:
+    redis:
+      host: "${REDIS_HOST:127.0.0.1}"
+      port: "${REDIS_PORT:6379}"
+      database: 0
+      timeout: 5s
+      password: "${REDIS_PASSWORD:}"
+
+  # MyBatis-Plus 配置
+  mybatis-plus:
+    mapper-locations: classpath:mapper/*.xml
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 50MB
+      max-request-size: 50MB
+
+minio:
+  url: "${MINIO_URL:http://127.0.0.1:9000}"
+  access-key: "${MINIO_ACCESS_KEY}"
+  secret-key: "${MINIO_SECRET_KEY}"
+  bucketName: rag-test2
+  endpoint: "${MINIO_ENDPOINT:http://127.0.0.1:9000}"
+
+embeddings:
+  store:
+    host: "${PGVECTOR_HOST:127.0.0.1}"
+    port: "${PGVECTOR_PORT:5432}"
+    database: "${PGVECTOR_DB:postgres}"
+    user: "${PGVECTOR_USER}"
+    password: "${PGVECTOR_PASSWORD}"
+
+# Tavily 搜索引擎配置
+tavily:
+  api-key: "${TAVILY_API_KEY}"
+  mcp-url: "${TAVILY_MCP_URL:https://mcp.tavily.com/mcp}"
+
+grsai:
+  nanobanana:
+    api-key: "${GRSAI_API_KEY:}"
+
+logging:
+  level:
+    org:
+      springframework:
+        ai: INFO
+    io:
+      modelcontextprotocol:
+        client: ERROR

@@ -1,88 +1,42 @@
 server:
-  port: 8888
+  address: "${SERVER_ADDRESS:127.0.0.1}"
+  port: "${SERVER_PORT:8080}"
   servlet:
     encoding:
       charset: UTF-8
       force: true
-      enabled: true
 spring:
+  mvc:
+    async:
+      request-timeout: 65s
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+      - org.redisson.spring.starter.RedissonAutoConfigurationV2
+      - org.springframework.ai.vectorstore.pgvector.autoconfigure.PgVectorStoreAutoConfiguration
   ai:
-    openai:
-      api-key: @dashscope.api.key@
-      base-url: https://dashscope.aliyuncs.com/compatible-mode/
-      chat:
-        options:
-          model: qwen-plus
-          temperature: 0.7
-          maxTokens: 5000
-
-      embedding:
-        base-url: https://dashscope.aliyuncs.com/compatible-mode/
-        api-key: @dashscope.api.key@
-        options:
-          model: text-embedding-v4
-          dimmension: 1024
-
-  datasource:
-    url: jdbc:mysql://127.0.0.1:3306/deepwork?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=GMT%2B8 # 记得改成你自己的
-    username: root # 记得改成你自己的
-    password: root # 记得改成你自己的
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    # 连接池配置
-    hikari:
-      minimum-idle: 5
-      maximum-pool-size: 20
-      idle-timeout: 60000
-      connection-timeout: 30000
-      max-lifetime: 1800000
-
-  # Redis 配置
-  data:
-    redis:
-      host: 192.168.113.52   # 记得改成你自己的
-      port: 6389
-      database: 0
-      timeout: 5s
-      password: 8uhb*UHB
-
-  # MyBatis-Plus 配置
-  mybatis-plus:
-    mapper-locations: classpath:mapper/*.xml
-  servlet:
-    multipart:
-      enabled: true
-      max-file-size: 50MB
-      max-request-size: 50MB
-
-minio:
-  url: http://192.168.11.163:19000/   # 记得改成你自己的
-  accessKey: minioadmin # 记得改成你自己的
-  secretKey: minioadmin # 记得改成你自己的
-  bucketName: rag-test2
-  endpoint: http://192.168.11.163:19000/
-
-embeddings:
-  store:
-    host: 192.168.113.52   # 记得改成你自己的
-    port: 5433   # 记得改成你自己的
-    database: vector_store   # 记得改成你自己的
-    user: postgres   # 记得改成你自己的
-    password: postgres   # 记得改成你自己的
-
-# Tavily 搜索引擎配置
-tavily:
-  api-key: tvly-dev-DXXXXXXXXX  # 记得改成你自己的
-  mcp-url: https://mcp.tavily.com/mcp/
-
-grsai:
-  nanobanana:
-    api-key: sk-ec99XXXXXXXXXXXXXX # 记得改成你自己的
-
-logging:
-  level:
-    org:
-      springframework:
-        ai: INFO
-    io:
-      modelcontextprotocol:
-        client: ERROR
+    model:
+      chat: none
+      embedding: none
+      image: none
+      moderation: none
+      audio:
+        speech: none
+        transcription: none
+    mcp:
+      client:
+        enabled: false
+deepwork:
+  database-url: "${DEEPWORK_DB_URL:jdbc:h2:file:./data/research}"
+  backend: "${DEEPWORK_BACKEND:demo}"
+  access-token: "${DEEPWORK_ACCESS_TOKEN:}"
+  workers: "${DEEPWORK_WORKERS:2}"
+  lease: 90s
+  model:
+    base-url: "${DEEPWORK_MODEL_BASE_URL:https://api.openai.com/v1}"
+    name: "${DEEPWORK_MODEL:gpt-4o-mini}"
+    api-key: "${DEEPWORK_MODEL_API_KEY:}"
+  search:
+    api-key: "${TAVILY_API_KEY:}"

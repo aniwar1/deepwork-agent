@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deepwork · 研究工作台</title>
+  <link rel="stylesheet" href="/css/workbench.css">
+  <script type="module" src="/js/workbench.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/workbench.html"><span aria-hidden="true"></span>Deepwork</a>
+    <span>本地演示 · 固定资料</span>
+  </header>
+  <main>
+    <section class="intro">
+      <h1>研究工作台</h1>
+      <p>提交任务、跟踪执行进度，并沿引用回查每条结论。</p>
+      <form id="launch">
+        <label for="question">研究问题</label>
+        <div class="launch-row">
+          <input id="question" name="question" maxlength="2000" required value="如何让长时 AI 任务在断线与重试后可靠接续？">
+          <button id="submit" type="submit">启动演示 <span aria-hidden="true">↗</span></button>
+        </div>
+      </form>
+      <p class="error" id="error" role="alert" hidden></p>
+    </section>
+
+    <section id="workspace" class="workspace" aria-label="研究任务" hidden>
+      <aside class="timeline">
+        <header class="panel-header">
+          <h2>执行记录</h2>
+          <button id="cancel" class="secondary" type="button">取消任务</button>
+        </header>
+        <p class="run-id" id="run-id"></p>
+        <ol id="events" aria-label="任务事件"></ol>
+      </aside>
+      <section class="report">
+        <header class="panel-header">
+          <h2>研究结果</h2>
+          <span class="status" id="status" role="status"></span>
+        </header>
+        <p id="waiting"></p>
+        <div id="report" hidden>
+          <ul id="findings" class="findings"></ul>
+          <section id="questions">
+            <h3>待核实</h3>
+            <ul id="open-questions"></ul>
+          </section>
+          <section id="evidence">
+            <h3>引用来源</h3>
+            <ol id="sources"></ol>
+          </section>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,231 +1,106 @@
-# Deepwork-Agent：企业级端到端通用智能体平台
+# Deepwork Agent
 
-## 一、产品定位
+**可恢复、可审计的 AI 研究任务编排器。** 提交一个问题，从规划、分步检索到报告交付。浏览器断线后按事件游标补读，进程重启后从持久化检查点接续，报告结论可以逐条回查引用来源。
 
-**Deepwork-Agent** 是一个面向企业级应用的端到端通用智能体（End-to-End Universal Agent）平台，采用多智能体架构，基于 Spring AI 生态构建，深度融合大语言模型（LLM）能力与现代软件工程架构，提供从感知、推理到执行的全链路智能化解决方案。
+[三分钟体验](#三分钟体验) · [核心能力](#核心能力) · [执行架构](#执行架构) · [验证方式](#验证方式)
 
----
+## 核心能力
 
-## 二、整体架构
+| 面试主题 | 可直接验证的行为 | 源码入口 |
+| --- | --- | --- |
+| **长任务断点恢复** | 规划、每次检索和报告分别提交检查点。租约过期后只重领中断的一步，带旧令牌的 worker 无法回写。 | [ResearchStore.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/ResearchStore.java) |
+| **幂等提交和有序回放** | 同一幂等键和规范化输入返回原任务。并发提交只创建一条任务记录，参数变化返回 `409`。SSE 通过 `Last-Event-ID` 补读已提交事件。 | [ResearchController.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/ResearchController.java) |
+| **可控的工具执行** | worker 并发可配，计划最多四条查询，每次检索最多四条候选来源。单任务最多八次检索尝试，重试有退避。取消后禁止在途结果覆盖终态。 | [ResearchWorker.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/ResearchWorker.java) |
+| **结构化报告和证据链** | 来源按 URL 去重并分配稳定编号，每条结论的引用必须指向已持久化的来源。无可用来源时输出待核实项。 | [ResearchRun.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/ResearchRun.java) |
+| **离线演示与真实检索** | 两种模式共用状态机、数据库和 HTTP 合同。演示使用固定资料，真实模式接 OpenAI 兼容模型与 Tavily。 | [ResearchBackend.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/ResearchBackend.java)、[LiveResearchBackend.java](src/main/java/cn/hollis/llm/mentor/agent/runtime/LiveResearchBackend.java) |
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           应用层 (Application Layer)                         │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐ │
-│  │ 智能问答Agent │ │ 文件问答Agent │  │ PPT生成Agent │  │    深度研究Agent     │ │
-│  │ WebSearch   │  │  File RAG   │  │  PPT Builder │  │  Plan-Execute      │ │
-│  │   ReAct     │  │   ReAct     │  │  StateMachine│  │  Multi-Round       │ │
-│  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘  └──────────┬──────────┘ │
-│         └─────────────────┴─────────────────┴────────────────────┘          │
-│                                    │                                        │
-│                              BaseAgent (抽象基类)                            │
-│                    ┌───────────────┼───────────────┐                        │
-│                    │   ChatMemory  │  TaskManager  │   SessionService       │
-│                    └───────────────┴───────────────┘                        │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                           服务层 (Service Layer)                             │
-│  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌────────────────────┐ │
-│  │Embedding服务  │ │ 文件管理服务   │ │ 会话管理服务   │ │    PPT渲染服务      │ │
-│  │  (RAG核心)    │ │ (Minio+解析) │ │ (MySQL持久化) │ │ (Python+PptxGenJS) │ │
-│  └──────────────┘ └──────────────┘ └──────────────┘ └────────────────────┘ │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                           工具层 (Tool Layer)                                │
-│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────────────────┐  │
-│  │  MCP工具回调     │  │  文件内容检索     │  │      图片生成服务              │ │
-│  │ (Tavily搜索)    │  │ (Vector Search) │  │   (AI Image Generation)      │ │
-│  └─────────────────┘  └─────────────────┘  └─────────────────────────────┘ │
-├────────────────────────────────────────────────────────────────────────────┤
-│                          基础设施层 (Infrastructure)                         │
-│  ┌──────────┐  ┌──────────┐  ┌──────────────┐  ┌──────────┐  ┌──────────┐  │
-│  │  大模型   │  │ PgVector │  │    MySQL    │  │  Minio    │  │  Tavily  │  │
-│  │OpenAI/   │  │ 向量数据库 │  │  关系数据库   │  │ 对象存储   │  │ 搜索引擎  │  │
-│  │通义千问   │  │          │  │              │  │          │  │          │  │
-│  └──────────┘  └──────────┘  └──────────────┘  └──────────┘  └──────────┘  │
-└─────────────────────────────────────────────────────────────────────────────┘
+## 三分钟体验
+
+准备 JDK 21 和 Maven 3.9。演示运行依赖 Java 和本地 H2 文件，首次构建需要下载 Maven 依赖。
+
+```bash
+mvn -B clean package
+java -jar target/deepwork-agent-1.0.0-SNAPSHOT.jar
 ```
 
+打开 [研究工作台](http://127.0.0.1:8080/workbench.html)，点击「启动演示」。左侧看规划和检索的执行记录，右侧点 `[S1]` 或 `[S2]` 回查摘录及原文。刷新页面会沿 URL 中的任务 ID 重新加载已有任务。演示固定研究「如何让长时 AI 任务在断线与重试后可靠接续」，换输入可用于观察幂等冲突。
 
----
+![Deepwork 研究工作台。左侧显示已提交的事件，右侧展示报告和可点击引用。](docs/images/workbench.jpg)
 
-## 三、核心技术创新
+用同一个请求重复执行以下命令，响应体中的 `id` 保持一致，首次返回 `202`，后续返回 `200`。保留幂等键并改变问题可观察 `409 IDEMPOTENCY_CONFLICT`。
 
-### 3.1 多模式智能体架构（Multi-Mode Agent Architecture）
+```bash
+BASE=http://127.0.0.1:8080/api/v1/research/runs
 
-| Agent 类型 | 核心模式 | 技术特点 | 适用场景 |
-|-----------|---------|---------|---------|
-| **WebSearchReactAgent** | ReAct | 实时联网搜索 + 推理执行 | 实时信息查询、新闻分析 |
-| **FileReactAgent** | RAG + ReAct | 文档向量化 + 语义检索 | 企业内部文档问答 |
-| **PPTBuilderAgent** | State Machine | 意图识别 + 状态驱动 + 断点续传 | 智能演示文稿生成 |
-| **PlanExecuteAgent** | Plan-Execute | 需求澄清 → 计划生成 → 多轮执行 → 批判反思 | 深度研究、复杂任务分解 |
-
-### 3.2 深度研究引擎（Deep Research Engine）
-
-**PlanExecuteAgent** 是平台的核心技术创新，实现了真正的自主研究能力：
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     深度研究执行流程                              │
-├─────────────────────────────────────────────────────────────────┤
-│  Phase 1: 需求澄清 (Requirement Clarification)                  │
-│     └─> 智能判断信息充足性，主动引导用户补充关键信息                 │
-├─────────────────────────────────────────────────────────────────┤
-│  Phase 2: 研究主题生成 (Research Topic Generation)              │
-│     └─> 基于用户需求生成精准的研究主题与方向                       │
-├─────────────────────────────────────────────────────────────────┤
-│  Phase 3: 计划-执行-批判循环 (Plan-Execute-Critique Loop)        │
-│     ├─> Plan: 结构化任务规划（支持任务依赖与并行执行）              │
-│     ├─> Execute: 工具调用与信息收集（信号量控制并发度）             │
-│     └─> Critique: 自我批判与反思，决定继续迭代或生成报告            │
-├─────────────────────────────────────────────────────────────────┤
-│  Phase 4: 综合报告生成 (Synthesis & Report)                     │
-│     └─> 整合多轮研究结果，生成结构化深度报告                       │
-└─────────────────────────────────────────────────────────────────┘
+curl -i -X POST "$BASE" \
+  -H 'Idempotency-Key: interview-demo-1' \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"如何让长时 AI 任务在断线与重试后可靠接续？"}'
 ```
 
+将响应里的 `id` 用作 `RUN_ID`。复制任一事件的数字 `id` 用作 `EVENT_ID`，即可检验续读顺序。
 
-**技术亮点：**
-- **智能并发控制**：基于 `Semaphore` 实现工具调用并发度控制（默认3个并发）
-- **断点续传机制**：支持任意阶段中断后恢复执行
-- **自我批判机制**：每轮执行后自动评估信息充分性，驱动多轮迭代
-- **上下文压缩**：自动检测上下文长度，超长时触发智能压缩
-
-### 3.3 高级 RAG 检索增强
-
-```java
-// 查询处理流水线
-Query originalQuery = Query.builder().text(question).build();
-
-// Step 1: 查询压缩重写 (CompressionQueryTransformer)
-Query compressed = queryTransformer.transform(originalQuery);
-
-// Step 2: 查询扩展 (MultiQueryExpander) 
-List<Query> expandedQueries = queryExpander.expand(compressed);
-// 生成3个扩展查询 + 保留原始查询
-
-// Step 3: 语义检索 + 元数据过滤
-Filter.Expression filter = builder.eq("fileid", fileId).build();
-List<Document> results = vectorStore.similaritySearch(
-    SearchRequest.builder()
-        .query(eq.text())
-        .topK(5)
-        .filterExpression(filter)
-        .build()
-);
+```bash
+curl -N "$BASE/$RUN_ID/events"
+curl -N -H "Last-Event-ID: $EVENT_ID" "$BASE/$RUN_ID/events"
+curl "$BASE/$RUN_ID"
 ```
 
+## 执行架构
 
-### 3.4 PPT 智能生成引擎
-
-**模板驱动架构 + 状态机模式**：
-
-```
-┌─────────────┐    ┌─────────────┐    ┌─────────────┐    ┌─────────────┐
-│   INIT      │───>│   SCHEMA    │───>│   OUTLINE   │───>│   CONTENT   │
-│  意图识别    │    │  结构生成     │    │  大纲生成    │    │  内容填充    │
-└─────────────┘    └─────────────┘    └─────────────┘    └──────┬──────┘
-                                                                │
-┌─────────────┐    ┌─────────────┐    ┌─────────────┐           │
-│   SUCCESS   │<───│   RENDER    │<───│   IMAGE     │<──────────┘
-│  完成输出    │    │  渲染生成    │     │  图片生成    │
-└─────────────┘    └─────────────┘    └─────────────┘
-```
-
-
-**核心能力：**
-- **意图识别**：自动区分 CREATE / MODIFY / RESUME 三种操作意图
-- **断点重连**：任意状态中断后可从当前状态恢复
-- **AI 配图**：集成图片生成服务，自动为幻灯片生成配图
-- **多格式渲染**：支持 Python-pptx 和 PptxGenJS 双引擎渲染
-
-### 3.5 统一流式响应协议
-
-平台采用统一的 SSE 流式响应协议，支持四种消息类型：
-
-```
-{"type": "thinking", "content": "正在分析问题..."}
-{"type": "text", "content": "这是最终回答内容"}
-{"type": "reference", "content": "[{\"title\": \"来源1\", \"url\": \"...\"}]", "count": 3}
-{"type": "recommend", "content": "[\"相关问题1\", \"相关问题2\"]"}
+```text
+ POST /runs ──事务──> run.queued + 任务快照
+                            │
+                       worker 认领租约
+                            │
+         PLAN ──> COLLECT[0..n] ──> SYNTHESIZE ──> SUCCEEDED
+                      │                  │
+                      └───── 检查点 ─────┘
+                            │
+                  快照与对应事件原子提交
+                            │
+ GET /runs/{id} <── H2 ──> GET /runs/{id}/events（增量 SSE）
 ```
 
----
+### 提交、执行和订阅各自恢复
 
-## 四、技术栈
+1. **提交。** 数据库唯一键处理并发去重。幂等语义绑定后端模式与去除首尾空白的问题，便于客户端在响应超时后重试。
+2. **执行。** worker 通过行锁认领可执行任务，获得带时限的写入令牌。外部调用在事务外进行，写回时检查任务状态、令牌和到期时间。检查点、任务状态和事件在同一事务提交。
+3. **订阅。** SSE 只读事件表，事件 ID 单调递增但允许间隔。订阅结束也可以查询任务快照。取消转入终态后，在途请求可以结束，但结果不能提交到任务。
 
-### 4.1 核心技术框架
+### 失败语义与边界
 
-| 层级 | 技术选型 | 版本 |
-|-----|---------|------|
-| **基础框架** | Spring Boot + Spring AI | 3.2.x |
-| **响应式编程** | Project Reactor | 3.6.x |
-| **大模型接入** | OpenAI API / 通义千问 | Compatible Mode |
-| **向量嵌入** | Spring AI Embedding | - |
-| **工具协议** | Model Context Protocol (MCP) | 1.0 |
+| 场景 | 系统行为 |
+| --- | --- |
+| worker 在写检查点之前退出 | 租约到期后重领该步。若上游请求已发出但结果尚未提交，外部查询可能重复一次或多次，受每步尝试次数和单任务预算约束。 |
+| 响应超时、限流或上游 5xx | 短退避后重试，最多三次尝试。错误码写入任务快照和事件，响应不携带上游异常正文。 |
+| 模型生成越界引用 | 阶段拒绝提交，按重试上限处理。校验保证引用编号存在，结论是否由来源充分支持仍需人工复核。 |
+| 断流、重复连接、服务重启 | 客户端用最后已收到的事件 ID 补读。默认 H2 文件保存在 `./data/research.mv.db`，重启需从同一目录打开。 |
 
-### 4.2 数据存储
+### 真实模型与外围能力
 
-| 类型 | 技术 | 用途 |
-|-----|------|------|
-| **关系数据库** | MySQL 8.0 | 会话历史、元数据管理 |
-| **向量数据库** | PostgreSQL + pgvector | 语义向量存储与检索 |
-| **对象存储** | MinIO | 文件存储、PPT文件托管 |
+设置 `DEEPWORK_BACKEND=live`、`DEEPWORK_ACCESS_TOKEN`、`DEEPWORK_MODEL_API_KEY`、`TAVILY_API_KEY`，再运行同一个 JAR。可用 `DEEPWORK_MODEL_BASE_URL` 指定包含 `/v1` 的模型端点，`DEEPWORK_MODEL` 指定支持 JSON 对象输出的模型。API 请求携带 `Authorization: Bearer <DEEPWORK_ACCESS_TOKEN>`。离线工作台面向默认演示模式，真实模式用 HTTP API 或带鉴权的 API 客户端查看。
 
-### 4.3 AI/ML 组件
+| 能力 | 代码中的实现 |
+| --- | --- |
+| 联网问答 | [WebSearchReactAgent](src/main/java/cn/hollis/llm/mentor/agent/agent/websearch/WebSearchReactAgent.java) 调用 MCP 搜索工具，并流式输出回答和引用。 |
+| 文件问答 | [FileReactAgent](src/main/java/cn/hollis/llm/mentor/agent/agent/file/FileReactAgent.java) 结合文档分块、查询重写、扩展与 PgVector 元数据过滤。 |
+| PPT 生成 | [PPTBuilderAgent](src/main/java/cn/hollis/llm/mentor/agent/agent/pptx/PPTBuilderAgent.java) 通过状态策略组织需求、大纲与渲染。[渲染入口](src/main/resources/python/render_ppt.py) 生成演示文稿。 |
+| Agent 协作 | [OrchestratorAgent](src/main/java/cn/hollis/llm/mentor/agent/agent/a2a/OrchestratorAgent.java) 与 [A2A HTTP 入口](src/main/java/cn/hollis/llm/mentor/agent/agent/a2a/A2aController.java) 负责文件解析交接。 |
 
-| 组件 | 功能 |
-|-----|------|
-| **CompressionQueryTransformer** | 查询压缩与重写 |
-| **MultiQueryExpander** | 查询扩展增强召回 |
-| **BeanOutputConverter** | 结构化输出解析 |
-| **ChatMemory** | 对话历史管理 |
+设置 `SPRING_PROFILES_ACTIVE=full` 可加载这些原有链路，对应入口在 [AgentController](src/main/java/cn/hollis/llm/mentor/agent/controller/AgentController.java)。依赖 MySQL、Redis、MinIO、PgVector 与模型供应商，连接变量见 [application-full.yml](src/main/resources/application-full.yml)，MySQL 初始化见 [ai_db.sql](src/main/resources/sql/ai_db.sql)。
 
-### 4.4 外部服务集成
+当前运行边界为单工作空间、单服务进程和嵌入式数据库。默认监听回环地址，真实模式使用工作空间共享令牌。运行时支持进程内多个 worker，H2 文件模式按单进程部署。
 
-| 服务 | 用途 |
-|-----|------|
-| **Tavily MCP** | 高质量网页搜索 |
-| **通义千问/GLM** | 大语言模型推理 |
-| **文本嵌入模型** | 语义向量化 |
+## 验证方式
 
----
+```bash
+mvn -B clean verify
+```
 
-## 五、企业级特性
+- [HTTP 集成测试](src/test/java/cn/hollis/llm/mentor/agent/runtime/ResearchHttpTest.java) 启动真实服务，验证鉴权、幂等、SSE 续读和报告引用。
+- [持久化测试](src/test/java/cn/hollis/llm/mentor/agent/runtime/ResearchStoreTest.java) 覆盖并发提交、租约过期、文件库重新打开、旧 worker 写回被拒、取消竞争、退避及检索预算。
+- [模型和检索适配测试](src/test/java/cn/hollis/llm/mentor/agent/runtime/LiveResearchBackendTest.java) 使用模拟 HTTP 上游验证请求契约、结构化输出和上游错误分类。
+- 默认验证使用固定材料。真实模型、外部 Tavily 与 `full` profile 的基础设施需要各自的环境联调。
 
-### 5.1 高可用设计
-- **任务并发控制**：基于会话 ID 的任务去重与并发限制
-- **优雅中断**：支持用户随时停止生成，资源自动释放
-- **持久化记忆**：对话历史自动持久化到 MySQL，支持跨会话恢复
-
-### 5.2 可观测性
-- **全链路日志**：详细记录思考过程、工具调用、执行耗时
-- **性能指标**：首字响应时间、总响应时间、工具调用统计
-- **引用溯源**：所有外部信息自动记录来源，支持结果验证
-
-### 5.3 扩展性
-- **插件化工具**：基于 MCP 协议，工具可热插拔
-- **多模型支持**：通过配置切换不同 LLM 提供商
-- **自定义 Agent**：继承 BaseAgent 快速开发新类型智能体
-
----
-
-## 六、应用场景
-
-| 场景 | Agent 组合 | 价值 |
-|-----|-----------|------|
-| **企业知识库问答** | FileReactAgent | 基于内部文档的智能问答，数据安全可控 |
-| **市场情报分析** | PlanExecuteAgent + WebSearchReactAgent | 自动化竞品分析、行业研究 |
-| **智能办公助手** | PPTBuilderAgent | 一句话生成专业演示文稿 |
-| **多轮深度调研** | PlanExecuteAgent | 复杂问题的多维度深度研究 |
-
----
-
-## 七、总结
-
-Deepwork-Agent 代表了企业级智能体平台的发展方向：
-
-1. **架构先进**：采用分层架构设计，职责清晰，易于扩展
-2. **技术前沿**：深度融合 Spring AI、MCP、RAG 等最新技术
-3. **能力全面**：覆盖感知、推理、执行、反思的完整智能闭环
-4. **工程成熟**：具备企业级的高可用、可观测、可扩展特性
-
-Deepwork-Agent 不仅是一个工具平台，更是企业智能化转型的**核心基础设施**，为构建下一代 AI 原生应用提供坚实底座。
+**面试代码阅读顺序**。先看 `ResearchStore.claim / complete` 的事务和令牌条件，再沿 `ResearchController.events` 看重放，最后用恢复测试检查外部请求已返回、数据库尚未提交的窗口。
