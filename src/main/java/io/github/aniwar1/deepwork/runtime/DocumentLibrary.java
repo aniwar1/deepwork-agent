@@ -2,6 +2,7 @@ package io.github.aniwar1.deepwork.runtime;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -32,6 +33,7 @@ final class DocumentLibrary {
 
     record Document(String id, String filename, String mediaType, String sha256, int bytes, int chunks, Instant createdAt) {}
     record Original(Document document, byte[] bytes) {}
+    record PdfPage(String documentId, int page, int pageCount, String text) {}
     record Chunk(int ordinal, String locator, String text) {}
     private record Section(String locator, String text) {}
 
@@ -121,6 +123,23 @@ final class DocumentLibrary {
         return jdbc.query("SELECT * FROM documents WHERE id = ?",
                         (rs, row) -> new Original(metadata(rs), rs.getBytes("original")), id)
                 .stream().findFirst().orElseThrow(() -> new HttpProblem(404, "DOCUMENT_NOT_FOUND"));
+    }
+
+    PdfPage pdfPage(String id, int page) {
+        var file = original(id);
+        if (!file.document().mediaType().equals("application/pdf")) {
+            throw new HttpProblem(415, "PDF_REQUIRED");
+        }
+        try (var pdf = Loader.loadPDF(file.bytes())) {
+            int pageCount = pdf.getNumberOfPages();
+            if (page < 1 || page > pageCount) {
+                throw new HttpProblem(404, "PDF_PAGE_NOT_FOUND");
+            }
+            String text = readPage(new PDFTextStripper(), pdf, page);
+            return new PdfPage(id, page, pageCount, text.strip());
+        } catch (IOException invalid) {
+            throw new HttpProblem(422, "DOCUMENT_PARSE_FAILED");
+        }
     }
 
     Chunk chunk(String id, int ordinal) {
@@ -218,14 +237,18 @@ final class DocumentLibrary {
             PDFTextStripper reader = new PDFTextStripper();
             int total = 0;
             for (int page = 1; page <= pdf.getNumberOfPages(); page++) {
-                reader.setStartPage(page);
-                reader.setEndPage(page);
-                String text = reader.getText(pdf);
+                String text = readPage(reader, pdf, page);
                 total = checkLength(total, text);
                 sections.add(new Section("PDF 第 " + page + " 页", text));
             }
             return sections;
         }
+    }
+
+    private static String readPage(PDFTextStripper reader, PDDocument pdf, int page) throws IOException {
+        reader.setStartPage(page);
+        reader.setEndPage(page);
+        return reader.getText(pdf);
     }
 
     private static List<Section> wordSections(byte[] bytes) throws IOException {

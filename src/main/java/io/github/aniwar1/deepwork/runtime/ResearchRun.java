@@ -1,11 +1,16 @@
 package io.github.aniwar1.deepwork.runtime;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 public record ResearchRun(
         String id, String question, String backend, Status status, Stage stage,
@@ -42,6 +47,22 @@ public record ResearchRun(
     public enum SourceKind { WEB, DOCUMENT }
 
     public record Source(String id, String title, String url, String excerpt, SourceKind kind, String locator) {
+        private static final Pattern PDF_LOCATOR = Pattern.compile("PDF 第 ([1-9][0-9]*) 页 · 字符 [0-9]+–[0-9]+");
+        private static final Pattern DOCUMENT_CHUNK = Pattern.compile("(/api/v1/documents/[0-9a-f-]{36})/chunks/[1-9][0-9]*");
+
+        // 从已入库的定位信息恢复原页链接，旧任务的引用也可直接回看。
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        @JsonProperty(value = "pageUrl", access = JsonProperty.Access.READ_ONLY)
+        public String pageUrl() {
+            if (kind != SourceKind.DOCUMENT || title == null || !title.toLowerCase(Locale.ROOT).endsWith(".pdf")
+                    || locator == null || url == null) {
+                return null;
+            }
+            var page = PDF_LOCATOR.matcher(locator);
+            var chunk = DOCUMENT_CHUNK.matcher(url);
+            return page.matches() && chunk.matches() ? chunk.group(1) + "/pages/" + page.group(1) : null;
+        }
+
         public Source {
             if (kind == null) {
                 kind = SourceKind.WEB;
@@ -103,7 +124,7 @@ public record ResearchRun(
         private static boolean sourceUrl(Source source) {
             if (source.kind() == SourceKind.DOCUMENT) {
                 return source.url() != null
-                        && source.url().matches("/api/v1/documents/[0-9a-f-]{36}/chunks/[1-9][0-9]*");
+                        && Source.DOCUMENT_CHUNK.matcher(source.url()).matches();
             }
             return webUrl(source.url());
         }

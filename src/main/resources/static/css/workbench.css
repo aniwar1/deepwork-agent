@@ -128,3 +128,6 @@ textarea { display: block; resize: vertical; min-height: 68px; margin-bottom: .6
   .workspace-header .badge { align-self: start; }
   .launch-footer { align-items: start; }
 }
+
+#sources summary { cursor: pointer; }
+#sources pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }

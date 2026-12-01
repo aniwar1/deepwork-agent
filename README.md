@@ -95,6 +95,16 @@ curl -N -H "Last-Event-ID: $EVENT_ID" "$BASE/runs/$RUN_ID/events"
 
 `mode` 可选 `RESEARCH`、`WEB_QA`、`FILE_QA`、`PRESENTATION`、`BRIEFING`。文件问答和研究简报需传 `documentId`；PPT 生成可选择文档，也可走公开检索。
 
+### 核对 PDF 引用
+
+上传带文字层的 PDF，再以返回的文档 ID 创建 `FILE_QA` 任务。展开工作台证据下的“核对整页原文”，可以对照被引用段落前后的内容。通过 API 时，PDF 证据的 `url` 返回检索片段，`pageUrl` 返回来源页全文。例如读取第 2 页：
+
+```bash
+curl -H "Authorization: Bearer $WORKSPACE_TOKEN" "$BASE/documents/$DOCUMENT_ID/pages/2"
+```
+
+结果包含 `documentId`、从 1 起算的 `page`、`pageCount` 与文字层内容 `text`。页码保留原件的物理顺序，混合文档中的空白页、纯图页返回空文本。全文件均无可检索文字时，上传仍返回 `DOCUMENT_HAS_NO_TEXT`。
+
 ### A2A
 
 通过 `/.well-known/agent-card.json` 发现 Agent。向 `/a2a` 发送以下 JSON，使用返回的任务 `id` 调用 `tasks/get`；仍在运行的任务可调用 `tasks/cancel`。

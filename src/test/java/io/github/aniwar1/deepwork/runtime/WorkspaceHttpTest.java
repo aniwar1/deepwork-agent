@@ -2,6 +2,11 @@ package io.github.aniwar1.deepwork.runtime;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.junit.jupiter.api.Test;
@@ -10,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -28,6 +34,47 @@ class WorkspaceHttpTest {
     @LocalServerPort int port;
     @Autowired ObjectMapper json;
     private final HttpClient client = HttpClient.newHttpClient();
+
+    @Test
+    void followsPdfCitationToCompletePhysicalPage() throws Exception {
+        byte[] bytes;
+        try (var pdf = new PDDocument(); var out = new ByteArrayOutputStream()) {
+            pdf.addPage(new PDPage());
+            var notes = new PDPage();
+            pdf.addPage(notes);
+            try (var lines = new PDPageContentStream(pdf, notes)) {
+                lines.beginText();
+                lines.setFont(new PDType1Font(Standard14Fonts.FontName.COURIER), 10);
+                lines.setLeading(14);
+                lines.newLineAtOffset(40, 740);
+                lines.showText("Orchard harvest register");
+                for (int i = 0; i < 24; i++) {
+                    lines.newLine();
+                    lines.showText("Parcel " + i + " - counted at the north gate before sunrise.");
+                }
+                lines.newLine();
+                lines.showText("Auditor on duty: Rowan");
+                lines.endText();
+            }
+            pdf.save(out);
+            bytes = out.toByteArray();
+        }
+        String id = upload("orchard.PDF", "application/pdf", bytes);
+        String runId = create(Map.of("mode", "FILE_QA", "documentId", id, "question", "Orchard harvest"));
+        var source = finish(runId).path("checkpoint").path("sources").get(0);
+        String url = "/api/v1/documents/" + id + "/pages/2";
+        assertThat(source.path("pageUrl").asText()).isEqualTo(url);
+        assertThat(get(source.path("url").asText()).path("text").asText()).doesNotContain("Auditor on duty");
+        var page = get(url);
+        assertThat(page.path("page").asInt()).isEqualTo(2);
+        assertThat(page.path("pageCount").asInt()).isEqualTo(2);
+        assertThat(page.path("text").asText()).startsWith("Orchard harvest").endsWith("Auditor on duty: Rowan");
+        assertThat(get("/api/v1/documents/" + id + "/pages/1").path("text").asText()).isEmpty();
+        assertThat(send(base(url).GET().build()).statusCode()).isEqualTo(401);
+        assertThat(send(request("/api/v1/documents/" + id + "/pages/3").GET().build()).statusCode()).isEqualTo(404);
+        String text = upload("note.txt", "orchard");
+        assertThat(send(request("/api/v1/documents/" + text + "/pages/1").GET().build()).statusCode()).isEqualTo(415);
+    }
 
     @Test
     void documentQuestionAnswersOnlyFromSelectedFileAndProtectsReferencedChunks() throws Exception {
@@ -112,11 +159,17 @@ class WorkspaceHttpTest {
     }
 
     private String upload(String filename, String body) throws Exception {
+        return upload(filename, "text/plain", body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String upload(String filename, String contentType, byte[] bytes) throws Exception {
         String boundary = "deepwork-" + UUID.randomUUID();
-        String multipart = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + filename
-                + "\"\r\nContent-Type: text/plain\r\n\r\n" + body + "\r\n--" + boundary + "--\r\n";
+        String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + filename
+                + "\"\r\nContent-Type: " + contentType + "\r\n\r\n";
+        var multipart = HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(head),
+                HttpRequest.BodyPublishers.ofByteArray(bytes), HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"));
         var response = send(request("/api/v1/documents").header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .POST(HttpRequest.BodyPublishers.ofString(multipart, StandardCharsets.UTF_8)).build());
+                .POST(multipart).build());
         assertThat(response.statusCode()).isEqualTo(201);
         return deserialize(response).path("id").asText();
     }

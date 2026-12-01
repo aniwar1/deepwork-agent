@@ -120,6 +120,25 @@ async function bootstrap() {
   if (bookmarked) restore(await json(`${base}/runs/${encodeURIComponent(bookmarked)}`));
 }
 
+function addPageReader(row, pageUrl) {
+  const details = document.createElement("details");
+  row.append(details);
+  appendText(details, "summary", "核对整页原文");
+  const content = appendText(details, "pre", "");
+  details.addEventListener("toggle", async () => {
+    if (!details.open || content.textContent) return;
+    content.textContent = "正在读取…";
+    try {
+      const data = await json(pageUrl);
+      content.textContent = data.text || "此页没有可提取的文字，可下载原文件查看。";
+    } catch (failure) {
+      details.open = false;
+      content.textContent = "";
+      error(failure.message);
+    }
+  });
+}
+
 function render(run) {
   if (active?.id !== run.id) return;
   active.run = run;
@@ -162,6 +181,7 @@ function render(run) {
       link.target = "_blank";
     }
     appendText(row, "p", source.excerpt);
+    if (source.kind === "DOCUMENT" && source.pageUrl) addPageReader(row, source.pageUrl);
   }
 }
 

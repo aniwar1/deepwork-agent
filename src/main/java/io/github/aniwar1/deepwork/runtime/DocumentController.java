@@ -69,6 +69,11 @@ class DocumentController {
         return ok(library.chunk(id, ordinal));
     }
 
+    @GetMapping("/documents/{id}/pages/{page}")
+    ResponseEntity<DocumentLibrary.PdfPage> pdfPage(@PathVariable String id, @PathVariable int page) {
+        return ok(library.pdfPage(id, page));
+    }
+
     @DeleteMapping("/documents/{id}")
     ResponseEntity<Void> delete(@PathVariable String id) {
         library.delete(id);
