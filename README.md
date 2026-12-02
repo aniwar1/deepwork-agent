@@ -1,6 +1,6 @@
 # Deepwork Agent
 
-**一个能恢复执行、能追溯证据的 AI 工作流平台。** 从公开资料和本地文档检索、问答、生成研究报告，再交付可编辑的 PowerPoint。所有任务共用持久化状态机、幂等提交和可回放的执行时间线。
+**从原始资料到可核对的结论与可编辑的 PowerPoint。** 给产品和运营团队做研究简报。上传方案或评测报告，问清一个决定，从回答点回原文，再把证据、结论和待核实项带进会议。
 
 [三分钟体验](#三分钟体验) · [核心能力](#核心能力) · [架构与工程取舍](#架构与工程取舍) · [接口与接入](#接口与接入) · [验证](#验证)
 
@@ -14,8 +14,8 @@ java -jar target/deepwork-agent-2.0.0.jar
 ```
 
 1. 打开 [研究工作台](http://127.0.0.1:8080)，选「研究简报」，点击「载入示例」。
-2. 启动任务。看执行时间线依次经过文档检索、公开检索、报告综合和 PPTX 生成。
-3. 在报告中点击 `[S1]` 回查原始片段，下载 PPTX。刷新页面后，同一个任务、事件和产物仍可读回。
+2. 带着示例问题「Atlas 客户支持试点在什么情况下必须暂停新流量？」启动任务。原方案规定，抽检引用正确率连续两天低于 95% 时暂停新流量。
+3. 从结果中的引用回查这段原文，下载可编辑的 PPTX。也可以创建修订，在工作台回看原稿与新稿。
 
 ![Deepwork 研究简报工作台，展示执行时间线、文档与公开资料引用及 PPTX 下载](docs/images/workbench.jpg)
 
@@ -140,6 +140,18 @@ curl -H "Authorization: Bearer $WORKSPACE_TOKEN" "$BASE/documents/$DOCUMENT_ID/p
 
 ## 验证
 
+### 结论与证据评测
+
+启动本地工作台后执行下面的命令。脚本上传一份合成试点方案，走真实的文件问答接口，从答案引用回读原文。两道正例分别核对连续两天和严格低于 95%，另问一项原文没有写明的审批职责，检查是否进入待核实项。输出逐项判定，任一失败返回非零状态。
+
+```bash
+python3 scripts/evaluate_evidence.py
+```
+
+可以用 `--base` 指定测试实例，通过 `DEEPWORK_ACCESS_TOKEN` 提供工作区令牌。使用临时测试工作区，脚本会存入一份合成文档和三条问答记录。离线基线是 2/3，能引用阈值和天数，遇到同主题的缺项问题仍会返回摘录。用 `live` 模式可实测具体模型能否正确保留待核实项。脚本只对这组三个问题按预设规则打分。
+
+### 工程验证
+
 ```bash
 mvn -B -ntp clean verify
 node --check src/main/resources/static/js/workbench.js
@@ -151,4 +163,4 @@ node --check src/main/resources/static/js/workbench.js
 - [文档解析测试](src/test/java/io/github/aniwar1/deepwork/runtime/DocumentLibraryTest.java) 使用真实生成的 PDF 和 DOCX 验证定位与原件回读。
 - [真实模式契约测试](src/test/java/io/github/aniwar1/deepwork/runtime/LiveWorkflowHttpTest.java) 启动本地 HTTP 上游，经真实适配器跑完规划、搜索和综合。真实供应商接入需使用对应账户和配置。
 
-面试时可以先看 `ResearchStore.claim / complete` 的事务条件，再用「研究简报」验证文档、公开数据和报告如何交给下一个阶段。
+从一条结论回查来源时，可以顺着工作台的引用查看检索片段或 PDF 原页，再核对简报里采用了哪些证据。

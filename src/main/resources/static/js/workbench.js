@@ -308,7 +308,7 @@ byId("sample").addEventListener("click", async (event) => {
   try {
     const doc = await json(`${base}/documents/sample`, {method: "POST"});
     await loadDocuments(doc.id);
-    byId("question").value = "Atlas 客户支持试点的范围、审核与回退条件是什么？";
+    byId("question").value = "Atlas 客户支持试点在什么情况下必须暂停新流量？";
     error();
   } catch (failure) {
     error(failure.message);
